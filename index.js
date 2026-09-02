@@ -2,12 +2,18 @@ const express = require("express");
 const SocketServer = require("socket.io");
 const mongoose = require("mongoose");
 const http = require("http");
+const Game = require("./models/room");
+const getSentence = require("./api/getSentence");
 
 require("dotenv").config();
 
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = 3000;
+
+const io = new SocketServer.Server(httpServer);
+
+app.use(express.json());
 
 mongoose
   .connect(process.env.MONGO_DB_URI)
@@ -18,9 +24,33 @@ mongoose
     console.log(`FAILED TO CONNCTED TO DB!`);
   });
 
-const io = new SocketServer(httpServer);
+io.on("connection", (socket) => {
+  console.log("Conncted to socket with socketId --> ", socket.id);
 
-app.use(express.json());
+  socket.on("createGame", async ({ nickname }) => {
+    try {
+      let game = new Game();
+      const sentence = await getSentence();
+      console.log({ sentence });
+      game.words = sentence;
+
+      let player = {
+        socketID: socket.id,
+        nickname: nickname,
+        isPartyLeader: true,
+      };
+
+      game.players.push(player);
+
+      const gameSaved = await game.save();
+      console.log({ gameSavedId: gameSaved._id.toString() });
+      socket.join(gameSaved._id.toString());
+      io.to(gameSaved._id.toString()).emit("updateGame", game);
+    } catch (error) {
+      console.log(error);
+    }
+  });
+});
 
 httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`SERVER STARTED!`);
