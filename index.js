@@ -50,6 +50,43 @@ io.on("connection", (socket) => {
       console.log(error);
     }
   });
+
+  socket.on("joinGame", async ({ nickname, gameId }) => {
+    try {
+      // CHECK VALID GAME ID!
+      if (!gameId.match(/^[0-9a-fA-F]{24}$/)) {
+        socket.emit("errorOccurred", "Please enter a valid game ID.");
+        return;
+      }
+
+      let game = await Game.findById(gameId);
+      if (!game._id) {
+        socket.emit("errorOccurred", "Unable to find the game.");
+        return;
+      }
+
+      if (!game.isJoin) {
+        socket.emit("errorOccurred", "Game is in progress, try later.");
+        return;
+      }
+
+      let player = {
+        socketID: socket.id,
+        nickname: nickname,
+        isPartyLeader: false,
+      };
+
+      game.players.push(player);
+      game.isJoin = false;
+
+      const gameUpdated = await game.save();
+
+      socket.join(gameUpdated._id.toString());
+      io.to(gameUpdated._id.toString()).emit("updateGame", gameUpdated);
+    } catch (error) {
+      console.log(error);
+    }
+  });
 });
 
 httpServer.listen(PORT, "0.0.0.0", () => {
