@@ -132,6 +132,55 @@ io.on("connection", (socket) => {
       console.log(error);
     }
   });
+
+  socket.on("userInput", async ({ userInput, gameId }) => {
+    try {
+      console.log({ userInput, gameId });
+      // CHECK VALID GAME ID!
+      if (!gameId.match(/^[0-9a-fA-F]{24}$/)) {
+        socket.emit("errorOccurred", "Please enter a valid game ID.");
+        return;
+      }
+
+      let game = await Game.findById(gameId);
+      if (!game._id) {
+        socket.emit("errorOccurred", "Unable to find the game.");
+        return;
+      }
+
+      if (!game.isJoin && !game.isOver) {
+        let player = game.players.find(
+          (player) => player.socketID === socket.id,
+        );
+        console.log({
+          player,
+          players: game.players,
+          currentSocketId: socket.id,
+          condition: game.words[player.currentWordIndex] === userInput.trim(),
+          userInp: userInput.trim(),
+        });
+
+        if (player && game.words[player.currentWordIndex] === userInput.trim()) {
+          player.currentWordIndex++;
+          if (player.currentWordIndex === game.words.length) {
+            let endTime = new Date().getTime();
+            let durationInMinutes = (endTime - game.startTime) / 60000;
+            player.WPM = Math.round(game.words.length / durationInMinutes);
+            const allFinished = game.players.every(
+              (p) => p.currentWordIndex === game.words.length
+            );
+            if (allFinished) {
+              game.isOver = true;
+            }
+          }
+          game = await game.save();
+          io.to(gameId).emit("updateGame", game);
+        }
+      }
+    } catch (error) {
+      console.log(error);
+    }
+  });
 });
 
 const startGameClock = async (gameId) => {
