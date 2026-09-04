@@ -87,7 +87,84 @@ io.on("connection", (socket) => {
       console.log(error);
     }
   });
+
+  socket.on("timer", async ({ playerId, gameId }) => {
+    try {
+      console.log("1");
+
+      // CHECK VALID GAME ID!
+      if (!gameId.match(/^[0-9a-fA-F]{24}$/)) {
+        socket.emit("errorOccurred", "Please enter a valid game ID.");
+        return;
+      }
+
+      let game = await Game.findById(gameId);
+      if (!game._id) {
+        socket.emit("errorOccurred", "Unable to find the game.");
+        return;
+      }
+      console.log("1");
+
+      let player = game.players.id(playerId);
+      let countDown = 5;
+      console.log(player);
+
+      if (player.isPartyLeader) {
+        let timerId = setInterval(async () => {
+          if (countDown >= 0) {
+            io.to(gameId).emit("timer", {
+              countDown,
+              msg: "Game Starting",
+            });
+            countDown--;
+          } else {
+            game.isJoin = false;
+            game = await game.save();
+
+            io.to(gameId).emit("updateGame", game);
+
+            startGameClock(gameId);
+            clearInterval(timerId);
+          }
+        }, 1000);
+      }
+    } catch (error) {
+      console.log(error);
+    }
+  });
 });
+
+const startGameClock = async (gameId) => {
+  let game = await Game.findById(gameId);
+
+  game.startTime = new Date().getTime();
+  game = await game.save();
+
+  let time = 120;
+  let timerId = setInterval(() => {
+    if (time >= 0) {
+      const timefortmat = calculateTime(time);
+      console.log(gameId, timefortmat);
+
+      console.log("ROOM:", gameId);
+      console.log("ROOM EXISTS:", io.sockets.adapter.rooms.has(gameId));
+      console.log("ROOM CLIENTS:", io.sockets.adapter.rooms.get(gameId)?.size);
+      io.to(gameId).emit("timer", {
+        countDown: timefortmat,
+        msg: "Time remaining",
+      });
+      console.log(time);
+      time--;
+    }
+  }, 1000);
+};
+
+const calculateTime = (time) => {
+  let min = Math.floor(time / 60);
+  let sec = time % 60;
+
+  return `${min}:${sec < 10 ? "0" + sec : sec}`;
+};
 
 httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`SERVER STARTED!`);
